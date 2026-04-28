@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { getModels, getProviders } from "@mariozechner/pi-ai";
+import { getModels, getProviders, type KnownProvider, type Static, type TSchema } from "@mariozechner/pi-ai";
 import {
   AuthStorage,
   createAgentSession,
@@ -12,10 +12,20 @@ import {
   createReadToolDefinition,
 } from "@mariozechner/pi-coding-agent";
 import { getRequiredEnv } from "./src/env";
-import { formatReviewResults, type ReviewUsageSummary } from "./src/printResults";
+import { formatReviewResults } from "./src/printResults";
 import { getProtectedPathError, isProtectedPath } from "./src/protectedPaths";
 import { runReview, type ReviewEventHandler } from "./src/reviewRunner";
 import { createStructuredOutputTool } from "./src/structuredOutputTool";
+
+interface ReviewUsageSummary {
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheWriteTokens: number;
+  cacheReadTokens: number;
+  totalTokens: number;
+  costUsd: number;
+}
 
 function getAssistantText(session: { state: { messages: unknown[] } }): string {
   const messages = session.state.messages;
@@ -68,14 +78,16 @@ function summarizeToolArgs(args: unknown): string {
   return parts.join(", ");
 }
 
-function withProtectedPathGuard<TParams extends { path?: string }>(
-  definition: ToolDefinition<any>,
-): ToolDefinition<any> {
+function withProtectedPathGuard<TParams extends TSchema, TDetails, TState>(
+  definition: ToolDefinition<TParams, TDetails, TState>,
+): ToolDefinition<TParams, TDetails, TState> {
   return {
     ...definition,
     async execute(toolCallId, params, signal, onUpdate, ctx) {
-      if (isProtectedPath(params.path, process.cwd())) {
-        throw new Error(getProtectedPathError(params.path!));
+      const toolParams = params as Static<TParams> & { path?: string };
+
+      if (isProtectedPath(toolParams.path, process.cwd())) {
+        throw new Error(getProtectedPathError(toolParams.path!));
       }
 
       return definition.execute(toolCallId, params, signal, onUpdate, ctx);
@@ -85,10 +97,10 @@ function withProtectedPathGuard<TParams extends { path?: string }>(
 
 function createProtectedReadOnlyToolDefinitions(cwd: string): ToolDefinition<any>[] {
   return [
-    withProtectedPathGuard(createReadToolDefinition(cwd)),
-    withProtectedPathGuard(createGrepToolDefinition(cwd)),
-    withProtectedPathGuard(createFindToolDefinition(cwd)),
-    withProtectedPathGuard(createLsToolDefinition(cwd)),
+    withProtectedPathGuard(createReadToolDefinition(cwd)) as ToolDefinition<any>,
+    withProtectedPathGuard(createGrepToolDefinition(cwd)) as ToolDefinition<any>,
+    withProtectedPathGuard(createFindToolDefinition(cwd)) as ToolDefinition<any>,
+    withProtectedPathGuard(createLsToolDefinition(cwd)) as ToolDefinition<any>,
   ];
 }
 
@@ -97,11 +109,11 @@ async function runPiCodingAgentReview(
   onEvent: ReviewEventHandler,
 ): Promise<{ payload: unknown; usage: ReviewUsageSummary }> {
   const cwd = process.cwd();
-  const modelProvider = process.env.MODEL_PROVIDER ?? "anthropic";
+  const modelProvider = (process.env.MODEL_PROVIDER ?? "anthropic") as KnownProvider;
   const modelName = getRequiredEnv("MODEL_NAME");
   const authStorage = AuthStorage.create();
   const modelRegistry = ModelRegistry.create(authStorage);
-  const knownProviders = new Set(getProviders());
+  const knownProviders = new Set<KnownProvider>(getProviders());
 
   if (!knownProviders.has(modelProvider)) {
     throw new Error(`MODEL_PROVIDER is not a known provider: ${modelProvider}`);
@@ -179,6 +191,7 @@ async function runPiCodingAgentReview(
 async function main(): Promise<void> {
   console.log(`Reviewing all code under ${process.cwd()}...`);
 
+  // Usage is filled once the review session completes.
   let usage: ReviewUsageSummary | undefined;
   const result = await runReview(async (prompt, onEvent) => {
     const reviewRun = await runPiCodingAgentReview(prompt, onEvent);
@@ -188,7 +201,12 @@ async function main(): Promise<void> {
     console.log(message);
   });
 
-  process.stdout.write(formatReviewResults(result, usage));
+  process.stdout.write(
+    (formatReviewResults as unknown as (result: typeof result, usage?: ReviewUsageSummary) => string)(
+      result,
+      usage,
+    ),
+  );
 }
 
 main().catch((error: unknown) => {

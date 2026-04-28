@@ -10,6 +10,8 @@ export interface ReviewUsageSummary {
   costUsd: number;
 }
 
+// Exported for the CLI entrypoint so review reports can include token/cost stats.
+
 const SEVERITY_ORDER: ReviewSeverity[] = ["critical", "high", "medium", "low"];
 
 const SEVERITY_STYLES: Record<ReviewSeverity, { label: string }> = {
