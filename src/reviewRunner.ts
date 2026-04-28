@@ -20,6 +20,7 @@ export const REVIEW_PROMPT = `Review all source code under the current project r
 
 Search recursively through the project unless a file or directory is excluded by project settings.
 Be specific about file names and line numbers.
+Do not read or analyze files under .env files, .idea, secrets, .venv, dist, or node_modules.
 
 Return only valid JSON with this exact structure:
 {
