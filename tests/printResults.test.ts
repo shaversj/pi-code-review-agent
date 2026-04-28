@@ -22,6 +22,33 @@ Summary: No issues were found in the reviewed project.
 `);
   });
 
+  it("renders token usage when provided", () => {
+    const result: ReviewResult = {
+      issues: [],
+      summary: "Usage summary is available.",
+      overallScore: 91,
+    };
+
+    const output = formatReviewResults(result, {
+      turns: 11,
+      inputTokens: 45243,
+      outputTokens: 2109,
+      cacheWriteTokens: 21229,
+      cacheReadTokens: 121728,
+      totalTokens: 190309,
+      costUsd: 0.472485,
+    });
+
+    expect(output).toContain("Token Usage:");
+    expect(output).toContain("  Turns: 11");
+    expect(output).toContain("  Input: 45243");
+    expect(output).toContain("  Output: 2109");
+    expect(output).toContain("  Cache Write: 21229");
+    expect(output).toContain("  Cache Read: 121728");
+    expect(output).toContain("  Total: 190309");
+    expect(output).toContain("  Cost (USD): 0.472485");
+  });
+
   it("groups issues by severity in descending order", () => {
     const result: ReviewResult = {
       issues: [

@@ -21,22 +21,8 @@ export const REVIEW_PROMPT = `Review all source code under the current project r
 Search recursively through the project unless a file or directory is excluded by project settings.
 Be specific about file names and line numbers.
 Do not read or analyze files under .env files, .idea, secrets, .venv, dist, or node_modules.
-
-Return only valid JSON with this exact structure:
-{
-  "issues": [
-    {
-      "severity": "low" | "medium" | "high" | "critical",
-      "category": "bug" | "security" | "performance" | "style",
-      "file": "path/to/file",
-      "line": 123,
-      "description": "What is wrong",
-      "suggestion": "How to fix it"
-    }
-  ],
-  "summary": "Short summary",
-  "overallScore": 0
-}`;
+When you are done, call the structured_output tool with the final review result.
+Do not end with a plain-text summary when the structured_output tool is available.`;
 
 export type ReviewEventHandler = (message: string) => void;
 

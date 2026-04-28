@@ -1,5 +1,15 @@
 import type { ReviewIssue, ReviewResult, ReviewSeverity } from "./reviewSchema";
 
+export interface ReviewUsageSummary {
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheWriteTokens: number;
+  cacheReadTokens: number;
+  totalTokens: number;
+  costUsd: number;
+}
+
 const SEVERITY_ORDER: ReviewSeverity[] = ["critical", "high", "medium", "low"];
 
 const SEVERITY_STYLES: Record<ReviewSeverity, { label: string }> = {
@@ -34,7 +44,10 @@ function formatIssue(issue: ReviewIssue): string[] {
   return lines;
 }
 
-export function formatReviewResults(result: ReviewResult): string {
+export function formatReviewResults(
+  result: ReviewResult,
+  usage?: ReviewUsageSummary,
+): string {
   const separator = "=".repeat(50);
   const lines: string[] = [
     separator,
@@ -46,6 +59,18 @@ export function formatReviewResults(result: ReviewResult): string {
     "",
     `Summary: ${result.summary}`,
   ];
+
+  if (usage) {
+    lines.push("");
+    lines.push("Token Usage:");
+    lines.push(`  Turns: ${usage.turns}`);
+    lines.push(`  Input: ${usage.inputTokens}`);
+    lines.push(`  Output: ${usage.outputTokens}`);
+    lines.push(`  Cache Write: ${usage.cacheWriteTokens}`);
+    lines.push(`  Cache Read: ${usage.cacheReadTokens}`);
+    lines.push(`  Total: ${usage.totalTokens}`);
+    lines.push(`  Cost (USD): ${usage.costUsd.toFixed(6)}`);
+  }
 
   const grouped = groupIssuesBySeverity(result.issues);
 

@@ -12,9 +12,10 @@ import {
   createReadToolDefinition,
 } from "@mariozechner/pi-coding-agent";
 import { getRequiredEnv } from "./src/env";
-import { formatReviewResults } from "./src/printResults";
+import { formatReviewResults, type ReviewUsageSummary } from "./src/printResults";
 import { getProtectedPathError, isProtectedPath } from "./src/protectedPaths";
 import { runReview, type ReviewEventHandler } from "./src/reviewRunner";
+import { createStructuredOutputTool } from "./src/structuredOutputTool";
 
 function getAssistantText(session: { state: { messages: unknown[] } }): string {
   const messages = session.state.messages;
@@ -45,6 +46,28 @@ function getAssistantText(session: { state: { messages: unknown[] } }): string {
     .join("");
 }
 
+function summarizeToolArgs(args: unknown): string {
+  if (!args || typeof args !== "object") {
+    return "";
+  }
+
+  const values = args as Record<string, unknown>;
+
+  for (const key of ["path", "file", "filePath", "pattern", "glob", "command", "cmd"]) {
+    const value = values[key];
+    if (typeof value === "string" && value.length > 0) {
+      return value;
+    }
+  }
+
+  const parts = Object.entries(values)
+    .filter(([, value]) => typeof value === "string" || typeof value === "number")
+    .slice(0, 3)
+    .map(([key, value]) => `${key}=${String(value)}`);
+
+  return parts.join(", ");
+}
+
 function withProtectedPathGuard<TParams extends { path?: string }>(
   definition: ToolDefinition<any>,
 ): ToolDefinition<any> {
@@ -72,7 +95,7 @@ function createProtectedReadOnlyToolDefinitions(cwd: string): ToolDefinition<any
 async function runPiCodingAgentReview(
   prompt: string,
   onEvent: ReviewEventHandler,
-): Promise<unknown> {
+): Promise<{ payload: unknown; usage: ReviewUsageSummary }> {
   const cwd = process.cwd();
   const modelProvider = process.env.MODEL_PROVIDER ?? "anthropic";
   const modelName = getRequiredEnv("MODEL_NAME");
@@ -95,6 +118,8 @@ async function runPiCodingAgentReview(
   }
 
   const protectedReadOnlyTools = createProtectedReadOnlyToolDefinitions(cwd);
+  const structuredOutputTool = createStructuredOutputTool();
+  const customTools = [...protectedReadOnlyTools, structuredOutputTool];
   const { session } = await createAgentSession({
     cwd,
     model,
@@ -102,12 +127,13 @@ async function runPiCodingAgentReview(
     authStorage,
     modelRegistry,
     noTools: "all",
-    tools: protectedReadOnlyTools.map((tool) => tool.name),
-    customTools: protectedReadOnlyTools,
+    tools: customTools.map((tool) => tool.name),
+    customTools,
     sessionManager: SessionManager.inMemory(cwd),
   });
 
   let finalText = "";
+  let structuredPayload: unknown;
   const unsubscribe = session.subscribe((event) => {
     if (
       event.type === "message_update" &&
@@ -118,7 +144,12 @@ async function runPiCodingAgentReview(
     }
 
     if (event.type === "tool_execution_start") {
-      onEvent(`Tool: ${event.toolName}`);
+      const detail = summarizeToolArgs(event.args);
+      onEvent(detail ? `Tool: ${event.toolName} - ${detail}` : `Tool: ${event.toolName}`);
+    }
+
+    if (event.type === "tool_execution_end" && event.toolName === "structured_output") {
+      structuredPayload = (event.result as { details?: unknown } | undefined)?.details;
     }
   });
 
@@ -126,7 +157,19 @@ async function runPiCodingAgentReview(
     onEvent(`Using model: ${modelProvider}/${modelName}`);
     await session.prompt(prompt);
 
-    return finalText || getAssistantText(session);
+    const stats = session.getSessionStats();
+    return {
+      payload: structuredPayload ?? (finalText || getAssistantText(session)),
+      usage: {
+        turns: stats.assistantMessages,
+        inputTokens: stats.tokens.input,
+        outputTokens: stats.tokens.output,
+        cacheWriteTokens: stats.tokens.cacheWrite,
+        cacheReadTokens: stats.tokens.cacheRead,
+        totalTokens: stats.tokens.total,
+        costUsd: stats.cost,
+      },
+    };
   } finally {
     unsubscribe();
     session.dispose();
@@ -136,11 +179,16 @@ async function runPiCodingAgentReview(
 async function main(): Promise<void> {
   console.log(`Reviewing all code under ${process.cwd()}...`);
 
-  const result = await runReview(runPiCodingAgentReview, (message) => {
+  let usage: ReviewUsageSummary | undefined;
+  const result = await runReview(async (prompt, onEvent) => {
+    const reviewRun = await runPiCodingAgentReview(prompt, onEvent);
+    usage = reviewRun.usage;
+    return reviewRun.payload;
+  }, (message) => {
     console.log(message);
   });
 
-  process.stdout.write(formatReviewResults(result));
+  process.stdout.write(formatReviewResults(result, usage));
 }
 
 main().catch((error: unknown) => {
