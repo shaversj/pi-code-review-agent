@@ -12,20 +12,11 @@ import {
   createReadToolDefinition,
 } from "@mariozechner/pi-coding-agent";
 import { getRequiredEnv } from "./src/env";
-import { formatReviewResults } from "./src/printResults";
+import { formatReviewResults, type ReviewUsageSummary } from "./src/printResults";
 import { getProtectedPathError, isProtectedPath } from "./src/protectedPaths";
+import type { ReviewResult } from "./src/reviewSchema";
 import { runReview, type ReviewEventHandler } from "./src/reviewRunner";
 import { createStructuredOutputTool } from "./src/structuredOutputTool";
-
-interface ReviewUsageSummary {
-  turns: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheWriteTokens: number;
-  cacheReadTokens: number;
-  totalTokens: number;
-  costUsd: number;
-}
 
 function getAssistantText(session: { state: { messages: unknown[] } }): string {
   const messages = session.state.messages;
@@ -193,7 +184,7 @@ async function main(): Promise<void> {
 
   // Usage is filled once the review session completes.
   let usage: ReviewUsageSummary | undefined;
-  const result = await runReview(async (prompt, onEvent) => {
+  const result: ReviewResult = await runReview(async (prompt, onEvent) => {
     const reviewRun = await runPiCodingAgentReview(prompt, onEvent);
     usage = reviewRun.usage;
     return reviewRun.payload;
@@ -201,12 +192,7 @@ async function main(): Promise<void> {
     console.log(message);
   });
 
-  process.stdout.write(
-    (formatReviewResults as unknown as (result: typeof result, usage?: ReviewUsageSummary) => string)(
-      result,
-      usage,
-    ),
-  );
+  process.stdout.write(formatReviewResults(result, usage));
 }
 
 main().catch((error: unknown) => {
